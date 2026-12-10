@@ -1,11 +1,11 @@
 name: xue_hua_navite_drag_drop_example
 description: "Demonstrates how to use the xue_hua_navite_drag_drop plugin."
-publish_to: 'none'
+publish_to: "none"
 version: 1.0.0+1
 
 environment:
   sdk: ^3.13.0
-  flutter: '>=3.47.0'
+  flutter: ">=3.47.0"
 
 dependencies:
   flutter:
@@ -13,7 +13,7 @@ dependencies:
   xue_hua_navite_drag_drop:
     path: ../
   cupertino_icons: ^2.0.0
-  material_ui: ^1.6.0
+  material_ui: ^1.13.0
 
 dev_dependencies:
   integration_test:
@@ -22,7 +22,6 @@ dev_dependencies:
     sdk: flutter
   flutter_driver:
     sdk: flutter
-  test: ^1.25.0
   flutter_lints: ^6.0.0
 
 flutter:
