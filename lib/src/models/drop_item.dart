@@ -93,10 +93,13 @@ class DropItem {
       return const Stream<Uint8List>.empty();
     }
     if (_rawBytes != null) {
-      final sub = _rawBytes.sublist(
-        start ?? 0,
-        end != null && end < _rawBytes.length ? end : _rawBytes.length,
-      );
+      final length = _rawBytes.length;
+      final actualStart = (start ?? 0).clamp(0, length);
+      final actualEnd = (end ?? length).clamp(0, length);
+      if (actualStart >= actualEnd) {
+        return const Stream<Uint8List>.empty();
+      }
+      final sub = _rawBytes.sublist(actualStart, actualEnd);
       return Stream<Uint8List>.value(sub);
     }
     return openPlatformFileRead(path, _webFile, start, end);

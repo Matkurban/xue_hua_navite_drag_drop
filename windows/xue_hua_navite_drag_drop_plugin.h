@@ -45,6 +45,7 @@ class XueHuaNaviteDragDropPlugin : public flutter::Plugin {
   DWORD current_drop_effect() const { return current_drop_effect_; }
 
  private:
+  void RevokeCurrentDropTarget();
   void EnsureDropTargetRegistered();
   void NotifyDragOutEnded(bool success);
   void StartDragOutWithPaths(const std::vector<std::wstring>& file_paths);
@@ -54,6 +55,8 @@ class XueHuaNaviteDragDropPlugin : public flutter::Plugin {
   WindowsDropTarget *drop_target_ = nullptr;
   HWND registered_hwnd_ = nullptr;
   DWORD current_drop_effect_ = DROPEFFECT_COPY;
+  bool ole_initialized_ = false;
+  std::shared_ptr<bool> alive_ = std::make_shared<bool>(true);
 };
 
 }  // namespace xue_hua_navite_drag_drop

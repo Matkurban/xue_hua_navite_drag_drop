@@ -12,16 +12,16 @@ void main() {
   setUp(() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, (MethodCall methodCall) async {
-      switch (methodCall.method) {
-        case 'initDragDrop':
-        case 'setDropEffect':
-          return null;
-        case 'startDragOut':
-          return true;
-        default:
-          return null;
-      }
-    });
+          switch (methodCall.method) {
+            case 'initDragDrop':
+            case 'setDropEffect':
+              return null;
+            case 'startDragOut':
+              return true;
+            default:
+              return null;
+          }
+        });
   });
 
   tearDown(() {
@@ -31,9 +31,7 @@ void main() {
 
   test('startDragOut invokes method channel and returns true', () async {
     final ok = await platform.startDragOut(
-      items: <DragOutItem>[
-        DragOutItem.file(filePath: '/tmp/test.mp4'),
-      ],
+      items: <DragOutItem>[DragOutItem.file(filePath: '/tmp/test.mp4')],
       globalPosition: const Offset(100, 200),
     );
     expect(ok, isTrue);

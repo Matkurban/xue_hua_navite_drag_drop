@@ -116,6 +116,7 @@ class XueHuaNaviteDragDropWeb extends XueHuaNaviteDragDropPlatform {
       return false;
     }
     try {
+      var exportedCount = 0;
       for (final item in items) {
         Uint8List? bytes;
         if (item.bytesProvider != null) {
@@ -144,12 +145,17 @@ class XueHuaNaviteDragDropWeb extends XueHuaNaviteDragDropPlatform {
         web.document.body?.appendChild(anchor);
         anchor.click();
         anchor.remove();
+        exportedCount++;
 
         if (bytes != null) {
           Future<void>.delayed(const Duration(seconds: 10), () {
             web.URL.revokeObjectURL(downloadUrl);
           });
         }
+      }
+      if (exportedCount == 0) {
+        _onDragOutEnded?.call(false);
+        return false;
       }
       _onDragOutEnded?.call(true);
       return true;

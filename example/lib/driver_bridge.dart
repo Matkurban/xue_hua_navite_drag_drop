@@ -1,18 +1,47 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
-import 'dart:ui';
 
+import 'package:flutter/rendering.dart';
 import 'package:xue_hua_navite_drag_drop/xue_hua_navite_drag_drop.dart';
 
-/// Shared hooks so flutter_driver can exercise plugin APIs without OS DnD.
+import 'state/drag_drop_demo_service.dart';
+
+/// Shared hooks so integration_test / flutter_driver can exercise plugin APIs
+/// without OS DnD gestures.
 class DriverBridge {
   DriverBridge._();
 
   static DriverUiProbe? ui;
   static Directory? _tempDir;
 
-  /// Handles custom flutter_driver extension commands.
+  /// Binds [DriverBridge] to the active [DragDropDemoService].
+  static void attachService(DragDropDemoService service) {
+    ui = DriverUiProbe(
+      isHoveringGetter: () => service.isHovering.value,
+      hoverPositionGetter: () => service.hoverPosition.value,
+      droppedCountGetter: () => service.droppedItems.value.length,
+      dragOutStatusGetter: () => service.dragOutStatus.value,
+      firstDroppedNameGetter: () => service.droppedItems.value.isNotEmpty
+          ? service.droppedItems.value.first.name
+          : null,
+      firstDroppedPathGetter: () => service.droppedItems.value.isNotEmpty
+          ? service.droppedItems.value.first.path
+          : null,
+      dropCenterGetter: () {
+        final renderObject = service.dropRegionKey.currentContext
+            ?.findRenderObject();
+        if (renderObject is RenderBox && renderObject.hasSize) {
+          final topLeft = renderObject.localToGlobal(Offset.zero);
+          return topLeft +
+              Offset(renderObject.size.width / 2, renderObject.size.height / 2);
+        }
+        return const Offset(200, 240);
+      },
+    );
+  }
+
+  /// Handles custom driver extension commands.
   static Future<String> handle(String? command) async {
     final cmd = command ?? '';
     switch (cmd) {
@@ -69,9 +98,7 @@ class DriverBridge {
       case 'cancelDragOut':
         DragDropManager.instance.handleDragOutEnded(false);
         await Future<void>.delayed(const Duration(milliseconds: 50));
-        return jsonEncode(<String, Object?>{
-          'status': ui?.dragOutStatus ?? '',
-        });
+        return jsonEncode(<String, Object?>{'status': ui?.dragOutStatus ?? ''});
       default:
         return 'unknown:$cmd';
     }
@@ -82,8 +109,7 @@ class DriverBridge {
     if (existing != null && await existing.exists()) {
       return existing;
     }
-    final created =
-        await Directory.systemTemp.createTemp('xh_drag_driver_');
+    final created = await Directory.systemTemp.createTemp('xh_drag_driver_');
     _tempDir = created;
     return created;
   }
@@ -109,7 +135,6 @@ class DriverBridge {
       'status': ui?.dragOutStatus ?? '',
     });
   }
-
 
   static Future<String> _startDragOutAsync() async {
     final plugin = XueHuaNaviteDragDrop();
@@ -179,9 +204,7 @@ class DriverBridge {
     var success = false;
     final encoded = await _waitForDragOutResult(
       start: () => plugin.startDragOut(
-        items: <DragOutItem>[
-          DragOutItem.file(filePath: firstPath),
-        ],
+        items: <DragOutItem>[DragOutItem.file(filePath: firstPath)],
         globalPosition: const Offset(400, 300),
         onDragCompleted: (ok) {
           completed = true;
@@ -226,9 +249,7 @@ class DriverBridge {
         ? r'C:\xh_driver_missing\no_such_file.txt'
         : '/tmp/xh_driver_missing/no_such_file.txt';
     final started = await plugin.startDragOut(
-      items: <DragOutItem>[
-        DragOutItem.file(filePath: missing),
-      ],
+      items: <DragOutItem>[DragOutItem.file(filePath: missing)],
       globalPosition: const Offset(400, 300),
       onDragCompleted: (ok) {
         completed = true;
@@ -245,15 +266,17 @@ class DriverBridge {
 
   static Future<String> _simulatePerformDrop() async {
     final temp = await _ensureTempDir();
-    final sample = File('${temp.path}${Platform.pathSeparator}driver_sample.txt');
+    final sample = File(
+      '${temp.path}${Platform.pathSeparator}driver_sample.txt',
+    );
     await sample.writeAsString('driver-sample-content');
-    final folder =
-        Directory('${temp.path}${Platform.pathSeparator}driver_folder');
+    final folder = Directory(
+      '${temp.path}${Platform.pathSeparator}driver_folder',
+    );
     if (!await folder.exists()) {
       await folder.create(recursive: true);
     }
-    final child =
-        File('${folder.path}${Platform.pathSeparator}child.bin');
+    final child = File('${folder.path}${Platform.pathSeparator}child.bin');
     await child.writeAsBytes(<int>[1, 2, 3, 4, 5, 6, 7, 8]);
 
     final items = <DropItem>[
@@ -280,10 +303,7 @@ class DriverBridge {
       ),
     ];
     final dropPos = ui?.dropCenter ?? const Offset(180, 220);
-    await DragDropManager.instance.handlePerformDrop(
-      dropPos,
-      items,
-    );
+    await DragDropManager.instance.handlePerformDrop(dropPos, items);
     await Future<void>.delayed(const Duration(milliseconds: 80));
     return jsonEncode(<String, Object?>{
       'droppedCount': ui?.droppedCount ?? 0,
@@ -294,7 +314,7 @@ class DriverBridge {
   }
 }
 
-/// UI probe registered by `_MyAppState` for driver commands.
+/// UI probe registered for integration tests and driver commands.
 class DriverUiProbe {
   DriverUiProbe({
     required this.isHoveringGetter,
@@ -315,16 +335,10 @@ class DriverUiProbe {
   final Offset? Function() dropCenterGetter;
 
   bool get isHovering => isHoveringGetter();
-
   Offset? get hoverPosition => hoverPositionGetter();
-
   int get droppedCount => droppedCountGetter();
-
   String get dragOutStatus => dragOutStatusGetter();
-
   String? get firstDroppedName => firstDroppedNameGetter();
-
   String? get firstDroppedPath => firstDroppedPathGetter();
-
   Offset? get dropCenter => dropCenterGetter();
 }

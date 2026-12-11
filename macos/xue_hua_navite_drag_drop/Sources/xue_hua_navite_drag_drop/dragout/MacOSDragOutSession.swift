@@ -2,17 +2,6 @@ import Cocoa
 import FlutterMacOS
 import UniformTypeIdentifiers
 
-/// Context associated with an `NSFilePromiseProvider` for async file generation on macOS.
-private final class AsyncPromiseContext {
-  let id: String
-  let fileName: String
-
-  init(id: String, fileName: String) {
-    self.id = id
-    self.fileName = fileName
-  }
-}
-
 /// Manages outbound drag sessions (`NSDraggingSource` + `NSFilePromiseProviderDelegate`) on macOS.
 final class MacOSDragOutSession: NSObject, NSDraggingSource, NSFilePromiseProviderDelegate {
   private weak var channel: FlutterMethodChannel?
@@ -32,7 +21,7 @@ final class MacOSDragOutSession: NSObject, NSDraggingSource, NSFilePromiseProvid
     items: [[String: Any]],
     flutterPosition: NSPoint
   ) -> Bool {
-    guard !items.isEmpty else {
+    guard !items.isEmpty, let window = view.window else {
       return false
     }
 
@@ -45,8 +34,6 @@ final class MacOSDragOutSession: NSObject, NSDraggingSource, NSFilePromiseProvid
       let isAsync = (item["isAsync"] as? Bool) ?? (filePath == nil || filePath!.isEmpty)
       let itemId = (item["id"] as? String) ?? "id_\(index)"
 
-      // Mode A: only accept non-empty paths that currently exist on disk.
-      // Missing/empty Mode A paths are skipped (mirrors Windows/Linux).
       let pasteboardWriter: NSPasteboardWriting
       if !isAsync {
         guard let path = filePath, !path.isEmpty,
@@ -64,7 +51,11 @@ final class MacOSDragOutSession: NSObject, NSDraggingSource, NSFilePromiseProvid
       }
 
       let dragItem = NSDraggingItem(pasteboardWriter: pasteboardWriter)
-      let previewImage = Self.resolvePreviewImage(item: item, fileName: fileName, filePath: filePath)
+      let previewImage = MacOSDragPreviewResolver.resolvePreviewImage(
+        item: item,
+        fileName: fileName,
+        filePath: filePath
+      )
       let imageSize = previewImage.size.width > 0 ? previewImage.size : NSSize(width: 64, height: 64)
       let offset = CGFloat(draggingItems.count * 8)
       let dragFrame = NSRect(
@@ -77,7 +68,6 @@ final class MacOSDragOutSession: NSObject, NSDraggingSource, NSFilePromiseProvid
       draggingItems.append(dragItem)
     }
 
-    // Nothing valid to drag (e.g. only missing Mode A files).
     guard !draggingItems.isEmpty else {
       return false
     }
@@ -89,7 +79,7 @@ final class MacOSDragOutSession: NSObject, NSDraggingSource, NSFilePromiseProvid
       location: windowPoint,
       modifierFlags: currentEvent?.modifierFlags ?? [],
       timestamp: ProcessInfo.processInfo.systemUptime,
-      windowNumber: view.window?.windowNumber ?? 0,
+      windowNumber: window.windowNumber,
       context: nil,
       eventNumber: 0,
       clickCount: 1,
@@ -102,32 +92,6 @@ final class MacOSDragOutSession: NSObject, NSDraggingSource, NSFilePromiseProvid
 
     view.beginDraggingSession(with: draggingItems, event: eventToUse, source: self)
     return true
-  }
-
-  private static func resolvePreviewImage(
-    item: [String: Any],
-    fileName: String,
-    filePath: String?
-  ) -> NSImage {
-    if let typedData = item["previewImage"] as? FlutterStandardTypedData,
-       let image = NSImage(data: typedData.data) {
-      let maxSide: CGFloat = 120.0
-      if image.size.width > maxSide || image.size.height > maxSide {
-        let ratio = min(maxSide / image.size.width, maxSide / image.size.height)
-        image.size = NSSize(width: image.size.width * ratio, height: image.size.height * ratio)
-      }
-      return image
-    }
-    if let path = filePath, FileManager.default.fileExists(atPath: path) {
-      let icon = NSWorkspace.shared.icon(forFile: path)
-      icon.size = NSSize(width: 64, height: 64)
-      return icon
-    }
-    let ext = (fileName as NSString).pathExtension
-    let utType = UTType(filenameExtension: ext) ?? .data
-    let icon = NSWorkspace.shared.icon(for: utType)
-    icon.size = NSSize(width: 64, height: 64)
-    return icon
   }
 
   // MARK: - NSDraggingSource

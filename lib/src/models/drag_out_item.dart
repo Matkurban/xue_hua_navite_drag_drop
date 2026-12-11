@@ -11,6 +11,8 @@ typedef AsyncBytesProvider = Future<Uint8List> Function();
 
 /// Configuration for an item to be dragged out of the Flutter app to the OS.
 class DragOutItem {
+  static int _idCounter = 0;
+
   const DragOutItem._({
     required this.id,
     required this.fileName,
@@ -30,7 +32,7 @@ class DragOutItem {
   }) {
     final resolvedName = fileName ?? _extractFileName(filePath);
     return DragOutItem._(
-      id: 'file_${DateTime.now().microsecondsSinceEpoch}_${resolvedName.hashCode}',
+      id: 'file_${++_idCounter}_${resolvedName.hashCode}',
       fileName: resolvedName,
       filePath: filePath,
       mimeType: mimeType ?? _guessMimeType(resolvedName),
@@ -49,7 +51,7 @@ class DragOutItem {
     AsyncBytesProvider? webBytesProvider,
   }) {
     return DragOutItem._(
-      id: 'async_${DateTime.now().microsecondsSinceEpoch}_${fileName.hashCode}',
+      id: 'async_${++_idCounter}_${fileName.hashCode}',
       fileName: fileName,
       mimeType: mimeType ?? _guessMimeType(fileName),
       previewImage: previewImage,
@@ -67,7 +69,7 @@ class DragOutItem {
     Uint8List? previewImage,
   }) {
     return DragOutItem._(
-      id: 'mem_${DateTime.now().microsecondsSinceEpoch}_${fileName.hashCode}',
+      id: 'mem_${++_idCounter}_${fileName.hashCode}',
       fileName: fileName,
       mimeType: mimeType ?? _guessMimeType(fileName),
       previewImage: previewImage,

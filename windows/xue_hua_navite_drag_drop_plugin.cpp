@@ -5,239 +5,12 @@
 
 #include <filesystem>
 
+#include "dragout/hdrop_data_object.h"
+#include "dragout/simple_drop_source.h"
+#include "drop/windows_drop_target.h"
+#include "utils/windows_path_utils.h"
+
 namespace xue_hua_navite_drag_drop {
-
-namespace {
-
-std::string WideToUtf8(const std::wstring& wstr) {
-  if (wstr.empty()) return std::string();
-  int size_needed = WideCharToMultiByte(
-      CP_UTF8, 0, wstr.data(), static_cast<int>(wstr.size()),
-      nullptr, 0, nullptr, nullptr);
-  std::string result(size_needed, 0);
-  WideCharToMultiByte(
-      CP_UTF8, 0, wstr.data(), static_cast<int>(wstr.size()),
-      result.data(), size_needed, nullptr, nullptr);
-  return result;
-}
-
-std::wstring Utf8ToWide(const std::string& str) {
-  if (str.empty()) return std::wstring();
-  int size_needed = MultiByteToWideChar(
-      CP_UTF8, 0, str.data(), static_cast<int>(str.size()), nullptr, 0);
-  std::wstring result(size_needed, 0);
-  MultiByteToWideChar(
-      CP_UTF8, 0, str.data(), static_cast<int>(str.size()),
-      result.data(), size_needed);
-  return result;
-}
-
-flutter::EncodableMap SerializeFileOrFolder(const std::filesystem::path& p, int depth) {
-  std::error_code ec;
-  bool is_dir = std::filesystem::is_directory(p, ec);
-  int64_t size = 0;
-  flutter::EncodableList children;
-
-  if (is_dir && depth < 3) {
-    for (const auto& entry : std::filesystem::directory_iterator(p, ec)) {
-      auto child_map = SerializeFileOrFolder(entry.path(), depth + 1);
-      auto it = child_map.find(flutter::EncodableValue("size"));
-      if (it != child_map.end()) {
-        if (auto* val = std::get_if<int64_t>(&it->second)) {
-          size += *val;
-        }
-      }
-      children.push_back(flutter::EncodableValue(child_map));
-    }
-  } else if (!is_dir) {
-    auto fsize = std::filesystem::file_size(p, ec);
-    if (!ec) {
-      size = static_cast<int64_t>(fsize);
-    }
-  }
-
-  std::string utf8_path = WideToUtf8(p.wstring());
-  std::string utf8_name = WideToUtf8(p.filename().wstring());
-  if (utf8_name.empty()) {
-    utf8_name = utf8_path;
-  }
-
-  return flutter::EncodableMap{
-      {flutter::EncodableValue("name"), flutter::EncodableValue(utf8_name)},
-      {flutter::EncodableValue("path"), flutter::EncodableValue(utf8_path)},
-      {flutter::EncodableValue("uri"), flutter::EncodableValue("file:///" + utf8_path)},
-      {flutter::EncodableValue("isDirectory"), flutter::EncodableValue(is_dir)},
-      {flutter::EncodableValue("size"), flutter::EncodableValue(size)},
-      {flutter::EncodableValue("children"), flutter::EncodableValue(children)},
-  };
-}
-
-class SimpleDropSource : public IDropSource {
- public:
-  SimpleDropSource() : ref_count_(1) {}
-  virtual ~SimpleDropSource() = default;
-
-  STDMETHODIMP QueryInterface(REFIID riid, void** ppv) override {
-    if (riid == IID_IUnknown || riid == IID_IDropSource) {
-      *ppv = static_cast<IDropSource*>(this);
-      AddRef();
-      return S_OK;
-    }
-    *ppv = nullptr;
-    return E_NOINTERFACE;
-  }
-
-  STDMETHODIMP_(ULONG) AddRef() override {
-    return InterlockedIncrement(&ref_count_);
-  }
-
-  STDMETHODIMP_(ULONG) Release() override {
-    ULONG count = InterlockedDecrement(&ref_count_);
-    if (count == 0) delete this;
-    return count;
-  }
-
-  STDMETHODIMP QueryContinueDrag(BOOL fEscapePressed, DWORD grfKeyState) override {
-    if (fEscapePressed) return DRAGDROP_S_CANCEL;
-    if (!(grfKeyState & MK_LBUTTON)) return DRAGDROP_S_DROP;
-    return S_OK;
-  }
-
-  STDMETHODIMP GiveFeedback(DWORD dwEffect) override {
-    return DRAGDROP_S_USEDEFAULTCURSORS;
-  }
-
- private:
-  LONG ref_count_;
-};
-
-}  // namespace
-
-class WindowsDropTarget : public IDropTarget {
- public:
-  explicit WindowsDropTarget(XueHuaNaviteDragDropPlugin* plugin)
-      : ref_count_(1), plugin_(plugin) {}
-
-  virtual ~WindowsDropTarget() = default;
-
-  STDMETHODIMP QueryInterface(REFIID riid, void** ppv) override {
-    if (riid == IID_IUnknown || riid == IID_IDropTarget) {
-      *ppv = static_cast<IDropTarget*>(this);
-      AddRef();
-      return S_OK;
-    }
-    *ppv = nullptr;
-    return E_NOINTERFACE;
-  }
-
-  STDMETHODIMP_(ULONG) AddRef() override {
-    return InterlockedIncrement(&ref_count_);
-  }
-
-  STDMETHODIMP_(ULONG) Release() override {
-    ULONG count = InterlockedDecrement(&ref_count_);
-    if (count == 0) delete this;
-    return count;
-  }
-
-  STDMETHODIMP DragEnter(IDataObject* pDataObj, DWORD grfKeyState,
-                         POINTL pt, DWORD* pdwEffect) override {
-    auto coords = ConvertPoint(pt);
-    if (plugin_->channel()) {
-      plugin_->channel()->InvokeMethod(
-          "onDragEntered",
-          std::make_unique<flutter::EncodableValue>(coords));
-    }
-    *pdwEffect = plugin_->current_drop_effect();
-    return S_OK;
-  }
-
-  STDMETHODIMP DragOver(DWORD grfKeyState, POINTL pt, DWORD* pdwEffect) override {
-    auto coords = ConvertPoint(pt);
-    if (plugin_->channel()) {
-      plugin_->channel()->InvokeMethod(
-          "onDragUpdated",
-          std::make_unique<flutter::EncodableValue>(coords));
-    }
-    *pdwEffect = plugin_->current_drop_effect();
-    return S_OK;
-  }
-
-  STDMETHODIMP DragLeave() override {
-    if (plugin_->channel()) {
-      plugin_->channel()->InvokeMethod(
-          "onDragExited",
-          std::make_unique<flutter::EncodableValue>());
-    }
-    return S_OK;
-  }
-
-  STDMETHODIMP Drop(IDataObject* pDataObj, DWORD grfKeyState,
-                    POINTL pt, DWORD* pdwEffect) override {
-    if (plugin_->current_drop_effect() == DROPEFFECT_NONE) {
-      *pdwEffect = DROPEFFECT_NONE;
-      return S_OK;
-    }
-
-    FORMATETC fmt = {CF_HDROP, nullptr, DVASPECT_CONTENT, -1, TYMED_HGLOBAL};
-    STGMEDIUM stg = {};
-    flutter::EncodableList dropped_items;
-
-    if (SUCCEEDED(pDataObj->GetData(&fmt, &stg))) {
-      HDROP hdrop = static_cast<HDROP>(GlobalLock(stg.hGlobal));
-      if (hdrop) {
-        UINT file_count = DragQueryFileW(hdrop, 0xFFFFFFFF, nullptr, 0);
-        for (UINT i = 0; i < file_count; ++i) {
-          UINT len = DragQueryFileW(hdrop, i, nullptr, 0);
-          if (len > 0) {
-            std::wstring path_buf(len + 1, L'\0');
-            DragQueryFileW(hdrop, i, path_buf.data(), len + 1);
-            path_buf.resize(len);
-            dropped_items.push_back(flutter::EncodableValue(
-                SerializeFileOrFolder(std::filesystem::path(path_buf), 0)));
-          }
-        }
-        GlobalUnlock(stg.hGlobal);
-      }
-      ReleaseStgMedium(&stg);
-    }
-
-    auto payload = ConvertPoint(pt);
-    payload[flutter::EncodableValue("items")] =
-        flutter::EncodableValue(dropped_items);
-    if (plugin_->channel()) {
-      plugin_->channel()->InvokeMethod(
-          "onPerformDrop",
-          std::make_unique<flutter::EncodableValue>(payload));
-    }
-
-    *pdwEffect = plugin_->current_drop_effect();
-    return S_OK;
-  }
-
- private:
-  flutter::EncodableMap ConvertPoint(POINTL pt) const {
-    POINT client_pt = {pt.x, pt.y};
-    HWND hwnd = plugin_->GetHwnd();
-    double scale = 1.0;
-    if (hwnd) {
-      ScreenToClient(hwnd, &client_pt);
-      UINT dpi = GetDpiForWindow(hwnd);
-      if (dpi > 0) {
-        scale = static_cast<double>(dpi) / 96.0;
-      }
-    }
-    return flutter::EncodableMap{
-        {flutter::EncodableValue("x"),
-         flutter::EncodableValue(static_cast<double>(client_pt.x) / scale)},
-        {flutter::EncodableValue("y"),
-         flutter::EncodableValue(static_cast<double>(client_pt.y) / scale)},
-    };
-  }
-
-  LONG ref_count_;
-  XueHuaNaviteDragDropPlugin* plugin_;
-};
 
 // static
 void XueHuaNaviteDragDropPlugin::RegisterWithRegistrar(
@@ -259,23 +32,23 @@ void XueHuaNaviteDragDropPlugin::RegisterWithRegistrar(
 }
 
 XueHuaNaviteDragDropPlugin::XueHuaNaviteDragDropPlugin() {
-  OleInitialize(nullptr);
+  ole_initialized_ = SUCCEEDED(OleInitialize(nullptr));
 }
 
 XueHuaNaviteDragDropPlugin::XueHuaNaviteDragDropPlugin(
     flutter::PluginRegistrarWindows *registrar,
     std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> channel)
     : registrar_(registrar), channel_(std::move(channel)) {
-  OleInitialize(nullptr);
+  ole_initialized_ = SUCCEEDED(OleInitialize(nullptr));
 }
 
 XueHuaNaviteDragDropPlugin::~XueHuaNaviteDragDropPlugin() {
-  if (registered_hwnd_ && drop_target_) {
-    RevokeDragDrop(registered_hwnd_);
-    drop_target_->Release();
-    drop_target_ = nullptr;
+  *alive_ = false;
+  RevokeCurrentDropTarget();
+  if (ole_initialized_) {
+    OleUninitialize();
+    ole_initialized_ = false;
   }
-  OleUninitialize();
 }
 
 HWND XueHuaNaviteDragDropPlugin::GetHwnd() const {
@@ -285,157 +58,29 @@ HWND XueHuaNaviteDragDropPlugin::GetHwnd() const {
   return nullptr;
 }
 
+void XueHuaNaviteDragDropPlugin::RevokeCurrentDropTarget() {
+  if (registered_hwnd_ && drop_target_) {
+    RevokeDragDrop(registered_hwnd_);
+    drop_target_->Release();
+    drop_target_ = nullptr;
+    registered_hwnd_ = nullptr;
+  }
+}
+
 void XueHuaNaviteDragDropPlugin::EnsureDropTargetRegistered() {
   HWND hwnd = GetHwnd();
   if (!hwnd || registered_hwnd_ == hwnd) {
     return;
   }
-  drop_target_ = new WindowsDropTarget(this);
-  RegisterDragDrop(hwnd, drop_target_);
-  registered_hwnd_ = hwnd;
+  RevokeCurrentDropTarget();
+  auto* target = new WindowsDropTarget(this);
+  if (SUCCEEDED(RegisterDragDrop(hwnd, target))) {
+    drop_target_ = target;
+    registered_hwnd_ = hwnd;
+  } else {
+    target->Release();
+  }
 }
-
-// Build a CF_HDROP HGLOBAL for existing filesystem paths. Explorer/Desktop
-// requires CF_HDROP for file drops; SHCreateDataObject alone only guarantees
-// CFSTR_SHELLIDLIST and needs parent+relative child PIDLs (not absolute ones).
-HGLOBAL CreateHDropGlobal(const std::vector<std::wstring>& file_paths) {
-  size_t bytes = sizeof(DROPFILES);
-  for (const auto& path : file_paths) {
-    bytes += (path.size() + 1) * sizeof(wchar_t);
-  }
-  bytes += sizeof(wchar_t);  // final double-null terminator
-
-  HGLOBAL hg = GlobalAlloc(GHND, bytes);
-  if (!hg) {
-    return nullptr;
-  }
-  auto* drop_files = static_cast<DROPFILES*>(GlobalLock(hg));
-  if (!drop_files) {
-    GlobalFree(hg);
-    return nullptr;
-  }
-  drop_files->pFiles = sizeof(DROPFILES);
-  drop_files->pt = {0, 0};
-  drop_files->fNC = FALSE;
-  drop_files->fWide = TRUE;
-
-  wchar_t* dest = reinterpret_cast<wchar_t*>(
-      reinterpret_cast<BYTE*>(drop_files) + sizeof(DROPFILES));
-  for (const auto& path : file_paths) {
-    const size_t len = path.size() + 1;
-    wmemcpy(dest, path.c_str(), len);
-    dest += len;
-  }
-  *dest = L'\0';
-  GlobalUnlock(hg);
-  return hg;
-}
-
-// Minimal IDataObject that exposes CF_HDROP so Desktop/Explorer accept the drag.
-class HDropDataObject : public IDataObject {
- public:
-  explicit HDropDataObject(HGLOBAL hdrop) : ref_count_(1), hdrop_(hdrop) {}
-  virtual ~HDropDataObject() {
-    if (hdrop_) {
-      GlobalFree(hdrop_);
-      hdrop_ = nullptr;
-    }
-  }
-
-  STDMETHODIMP QueryInterface(REFIID riid, void** ppv) override {
-    if (riid == IID_IUnknown || riid == IID_IDataObject) {
-      *ppv = static_cast<IDataObject*>(this);
-      AddRef();
-      return S_OK;
-    }
-    *ppv = nullptr;
-    return E_NOINTERFACE;
-  }
-
-  STDMETHODIMP_(ULONG) AddRef() override {
-    return InterlockedIncrement(&ref_count_);
-  }
-
-  STDMETHODIMP_(ULONG) Release() override {
-    ULONG count = InterlockedDecrement(&ref_count_);
-    if (count == 0) delete this;
-    return count;
-  }
-
-  STDMETHODIMP GetData(FORMATETC* pformatetc, STGMEDIUM* pmedium) override {
-    if (!pformatetc || !pmedium || !hdrop_) {
-      return E_INVALIDARG;
-    }
-    if (pformatetc->cfFormat != CF_HDROP ||
-        !(pformatetc->tymed & TYMED_HGLOBAL) ||
-        pformatetc->dwAspect != DVASPECT_CONTENT) {
-      return DV_E_FORMATETC;
-    }
-    HGLOBAL copy = OleDuplicateData(hdrop_, CF_HDROP, GMEM_MOVEABLE);
-    if (!copy) {
-      return E_OUTOFMEMORY;
-    }
-    pmedium->tymed = TYMED_HGLOBAL;
-    pmedium->hGlobal = copy;
-    pmedium->pUnkForRelease = nullptr;
-    return S_OK;
-  }
-
-  STDMETHODIMP GetDataHere(FORMATETC*, STGMEDIUM*) override {
-    return E_NOTIMPL;
-  }
-
-  STDMETHODIMP QueryGetData(FORMATETC* pformatetc) override {
-    if (!pformatetc) {
-      return E_INVALIDARG;
-    }
-    if (pformatetc->cfFormat == CF_HDROP &&
-        (pformatetc->tymed & TYMED_HGLOBAL) &&
-        pformatetc->dwAspect == DVASPECT_CONTENT) {
-      return S_OK;
-    }
-    return DV_E_FORMATETC;
-  }
-
-  STDMETHODIMP GetCanonicalFormatEtc(FORMATETC*, FORMATETC* pformatetcOut) override {
-    if (!pformatetcOut) {
-      return E_INVALIDARG;
-    }
-    pformatetcOut->ptd = nullptr;
-    return DATA_S_SAMEFORMATETC;
-  }
-
-  STDMETHODIMP SetData(FORMATETC*, STGMEDIUM*, BOOL) override {
-    return E_NOTIMPL;
-  }
-
-  STDMETHODIMP EnumFormatEtc(DWORD dwDirection, IEnumFORMATETC** ppenumFormatEtc) override {
-    if (!ppenumFormatEtc) {
-      return E_INVALIDARG;
-    }
-    if (dwDirection != DATADIR_GET) {
-      return E_NOTIMPL;
-    }
-    FORMATETC fmt = {CF_HDROP, nullptr, DVASPECT_CONTENT, -1, TYMED_HGLOBAL};
-    return SHCreateStdEnumFmtEtc(1, &fmt, ppenumFormatEtc);
-  }
-
-  STDMETHODIMP DAdvise(FORMATETC*, DWORD, IAdviseSink*, DWORD*) override {
-    return OLE_E_ADVISENOTSUPPORTED;
-  }
-
-  STDMETHODIMP DUnadvise(DWORD) override {
-    return OLE_E_ADVISENOTSUPPORTED;
-  }
-
-  STDMETHODIMP EnumDAdvise(IEnumSTATDATA**) override {
-    return OLE_E_ADVISENOTSUPPORTED;
-  }
-
- private:
-  LONG ref_count_;
-  HGLOBAL hdrop_;
-};
 
 void XueHuaNaviteDragDropPlugin::NotifyDragOutEnded(bool success) {
   if (!channel_) {
@@ -450,7 +95,6 @@ void XueHuaNaviteDragDropPlugin::NotifyDragOutEnded(bool success) {
 
 void XueHuaNaviteDragDropPlugin::StartDragOutWithPaths(
     const std::vector<std::wstring>& file_paths) {
-  // Only existing filesystem paths can be offered via CF_HDROP.
   std::vector<std::wstring> existing_paths;
   existing_paths.reserve(file_paths.size());
   for (const auto& path : file_paths) {
@@ -464,8 +108,6 @@ void XueHuaNaviteDragDropPlugin::StartDragOutWithPaths(
     return;
   }
 
-  // OLE DoDragDrop can hang indefinitely when neither mouse button is down
-  // (common in flutter_driver / automated sessions). Bail out cleanly instead.
   const bool button_down =
       (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0 ||
       (GetAsyncKeyState(VK_RBUTTON) & 0x8000) != 0;
@@ -481,8 +123,6 @@ void XueHuaNaviteDragDropPlugin::StartDragOutWithPaths(
   if (data_obj) {
     auto* drop_source = new SimpleDropSource();
     DWORD effect = DROPEFFECT_NONE;
-    // Desktop/Explorer accept COPY for CF_HDROP file drops. MOVE is also
-    // offered so targets that prefer move can request it.
     HRESULT drag_hr = DoDragDrop(
         data_obj, drop_source, DROPEFFECT_COPY | DROPEFFECT_MOVE, &effect);
     drag_succeeded = (drag_hr == DRAGDROP_S_DROP && effect != DROPEFFECT_NONE);
@@ -545,11 +185,8 @@ void XueHuaNaviteDragDropPlugin::HandleMethodCall(
 
     auto resolved_paths = std::make_shared<std::vector<std::wstring>>();
     auto pending_async = std::make_shared<int>(0);
-
-    std::filesystem::path temp_dir =
-        std::filesystem::temp_directory_path() / L"xue_hua_drag_drop";
-    std::error_code ec;
-    std::filesystem::create_directories(temp_dir, ec);
+    std::filesystem::path session_dir;
+    size_t async_index = 0;
 
     for (const auto& item_val : *items_list) {
       const auto* item_map = std::get_if<flutter::EncodableMap>(&item_val);
@@ -570,7 +207,6 @@ void XueHuaNaviteDragDropPlugin::HandleMethodCall(
       }
 
       if (!is_async) {
-        // Mode A: only keep non-empty paths that currently exist on disk.
         if (file_path_str.empty()) {
           continue;
         }
@@ -586,6 +222,10 @@ void XueHuaNaviteDragDropPlugin::HandleMethodCall(
         continue;
       }
 
+      if (session_dir.empty()) {
+        session_dir = CreateUniqueExportSessionDir();
+      }
+
       std::string item_id;
       std::string file_name = "exported_file";
       auto id_it = item_map->find(flutter::EncodableValue("id"));
@@ -597,11 +237,17 @@ void XueHuaNaviteDragDropPlugin::HandleMethodCall(
         if (const auto* s = std::get_if<std::string>(&name_it->second)) file_name = *s;
       }
 
-      std::filesystem::path target_file = temp_dir / Utf8ToWide(file_name);
+      std::filesystem::path item_dir =
+          session_dir / (L"item_" + std::to_wstring(async_index++));
+      std::error_code dir_ec;
+      std::filesystem::create_directories(item_dir, dir_ec);
+      std::string safe_name = SanitizeFileName(file_name, "exported_file");
+      std::filesystem::path target_file = item_dir / Utf8ToWide(safe_name);
       std::wstring target_wide = target_file.wstring();
       std::string target_utf8 = WideToUtf8(target_wide);
 
       (*pending_async)++;
+      auto alive = alive_;
       channel_->InvokeMethod(
           "onRequestAsyncFileWrite",
           std::make_unique<flutter::EncodableValue>(flutter::EncodableMap{
@@ -610,8 +256,11 @@ void XueHuaNaviteDragDropPlugin::HandleMethodCall(
                flutter::EncodableValue(target_utf8)},
           }),
           std::make_unique<flutter::MethodResultFunctions<flutter::EncodableValue>>(
-              [this, resolved_paths, pending_async, target_wide](
+              [this, alive, resolved_paths, pending_async, target_wide](
                   const flutter::EncodableValue* reply) {
+                if (!*alive) {
+                  return;
+                }
                 if (reply) {
                   if (const auto* ok = std::get_if<bool>(reply); ok && *ok) {
                     resolved_paths->push_back(target_wide);
@@ -622,15 +271,21 @@ void XueHuaNaviteDragDropPlugin::HandleMethodCall(
                   StartDragOutWithPaths(*resolved_paths);
                 }
               },
-              [this, resolved_paths, pending_async](
+              [this, alive, resolved_paths, pending_async](
                   const std::string&, const std::string&,
                   const flutter::EncodableValue*) {
+                if (!*alive) {
+                  return;
+                }
                 (*pending_async)--;
                 if (*pending_async == 0) {
                   StartDragOutWithPaths(*resolved_paths);
                 }
               },
-              [this, resolved_paths, pending_async]() {
+              [this, alive, resolved_paths, pending_async]() {
+                if (!*alive) {
+                  return;
+                }
                 (*pending_async)--;
                 if (*pending_async == 0) {
                   StartDragOutWithPaths(*resolved_paths);
@@ -638,7 +293,6 @@ void XueHuaNaviteDragDropPlugin::HandleMethodCall(
               }));
     }
 
-    // Mirror Linux: do not claim success when there is nothing valid to drag.
     if (*pending_async == 0) {
       if (resolved_paths->empty()) {
         result->Success(flutter::EncodableValue(false));

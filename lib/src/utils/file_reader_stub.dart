@@ -23,9 +23,6 @@ Future<void> writeBytesToTargetFile(String targetPath, Uint8List bytes) {
   );
 }
 
-
 Future<String> createTempFilePathForDragOut(String fileName) {
-  throw UnsupportedError(
-    'Cannot create temp drag-out path without dart:io.',
-  );
+  throw UnsupportedError('Cannot create temp drag-out path without dart:io.');
 }

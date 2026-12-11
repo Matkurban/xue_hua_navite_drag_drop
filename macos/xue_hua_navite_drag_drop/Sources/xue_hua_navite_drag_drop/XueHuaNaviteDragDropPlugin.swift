@@ -5,6 +5,7 @@ public class XueHuaNaviteDragDropPlugin: NSObject, FlutterPlugin {
   private let registrar: FlutterPluginRegistrar?
   private let channel: FlutterMethodChannel?
   private var dropTargetView: MacOSDropTargetView?
+  private var currentDragOperation: NSDragOperation = .copy
   private lazy var dragOutSession: MacOSDragOutSession? = {
     guard let channel = channel else { return nil }
     return MacOSDragOutSession(channel: channel)
@@ -39,12 +40,18 @@ public class XueHuaNaviteDragDropPlugin: NSObject, FlutterPlugin {
   }
 
   private func attachDropTargetIfNeeded() {
-    guard dropTargetView == nil,
-          let channel = channel,
+    if let existing = dropTargetView, existing.superview != nil {
+      return
+    }
+    dropTargetView?.removeFromSuperview()
+    dropTargetView = nil
+
+    guard let channel = channel,
           let hostView = resolveFlutterView() else {
       return
     }
     let overlay = MacOSDropTargetView(frame: hostView.bounds, channel: channel)
+    overlay.currentDragOperation = currentDragOperation
     hostView.addSubview(overlay, positioned: .above, relativeTo: nil)
     dropTargetView = overlay
   }
@@ -62,14 +69,15 @@ public class XueHuaNaviteDragDropPlugin: NSObject, FlutterPlugin {
          let op = args["operation"] as? String {
         switch op {
         case "none":
-          dropTargetView?.currentDragOperation = []
+          currentDragOperation = []
         case "move":
-          dropTargetView?.currentDragOperation = .move
+          currentDragOperation = .move
         case "link":
-          dropTargetView?.currentDragOperation = .link
+          currentDragOperation = .link
         default:
-          dropTargetView?.currentDragOperation = .copy
+          currentDragOperation = .copy
         }
+        dropTargetView?.currentDragOperation = currentDragOperation
       }
       result(nil)
 

@@ -59,6 +59,13 @@ class _NativeDraggableState extends State<NativeDraggable> {
       (defaultTargetPlatform == TargetPlatform.iOS ||
           defaultTargetPlatform == TargetPlatform.android);
 
+  @override
+  void dispose() {
+    _pointerDownPosition = null;
+    _isDragging = false;
+    super.dispose();
+  }
+
   Future<Uint8List?> _capturePreviewSnapshot() async {
     if (!widget.captureWidgetSnapshotAsPreview) {
       return null;
@@ -83,13 +90,19 @@ class _NativeDraggableState extends State<NativeDraggable> {
       return;
     }
     _isDragging = true;
+    _pointerDownPosition = null;
+    var dragCompleted = false;
     try {
       final rawItems = await widget.itemsBuilder();
-      if (rawItems.isEmpty) {
+      if (rawItems.isEmpty || !mounted) {
         _isDragging = false;
         return;
       }
       final snapshot = await _capturePreviewSnapshot();
+      if (!mounted) {
+        _isDragging = false;
+        return;
+      }
       final enrichedItems = rawItems.map((item) {
         if (item.previewImage != null || snapshot == null) {
           return item;
@@ -114,17 +127,23 @@ class _NativeDraggableState extends State<NativeDraggable> {
       }).toList();
 
       widget.onDragStarted?.call();
-      await DragDropManager.instance.startDragOut(
+      final started = await DragDropManager.instance.startDragOut(
         items: enrichedItems,
         globalPosition: globalPosition,
         onDragCompleted: (success) {
+          dragCompleted = true;
           _isDragging = false;
-          widget.onDragCompleted?.call(success);
+          if (mounted) {
+            widget.onDragCompleted?.call(success);
+          }
         },
       );
-    } finally {
-      _pointerDownPosition = null;
+      if (!started || dragCompleted) {
+        _isDragging = false;
+      }
+    } catch (_) {
       _isDragging = false;
+      rethrow;
     }
   }
 

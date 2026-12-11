@@ -20,6 +20,14 @@ set(PLUGIN_NAME "xue_hua_navite_drag_drop_plugin")
 list(APPEND PLUGIN_SOURCES
   "xue_hua_navite_drag_drop_plugin.cpp"
   "xue_hua_navite_drag_drop_plugin.h"
+  "utils/windows_path_utils.cpp"
+  "utils/windows_path_utils.h"
+  "drop/windows_drop_target.cpp"
+  "drop/windows_drop_target.h"
+  "dragout/simple_drop_source.cpp"
+  "dragout/simple_drop_source.h"
+  "dragout/hdrop_data_object.cpp"
+  "dragout/hdrop_data_object.h"
 )
 
 # Define the plugin library target. Its name must not be changed (see comment
@@ -44,8 +52,9 @@ target_compile_definitions(${PLUGIN_NAME} PRIVATE FLUTTER_PLUGIN_IMPL)
 
 # Source include directories and library dependencies. Add any plugin-specific
 # dependencies here.
-target_include_directories(${PLUGIN_NAME} INTERFACE
-  "${CMAKE_CURRENT_SOURCE_DIR}/include")
+target_include_directories(${PLUGIN_NAME}
+  INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/include"
+  PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(${PLUGIN_NAME} PRIVATE flutter flutter_wrapper_plugin ole32 shell32)
 
 # List of absolute paths to libraries that should be bundled with the plugin.

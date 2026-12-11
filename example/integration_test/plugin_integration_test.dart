@@ -6,13 +6,17 @@ import 'package:xue_hua_navite_drag_drop/xue_hua_navite_drag_drop.dart';
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
-  testWidgets('initDragDrop prepares platform instance', (WidgetTester tester) async {
+  testWidgets('initDragDrop prepares platform instance', (
+    WidgetTester tester,
+  ) async {
     final XueHuaNaviteDragDrop plugin = XueHuaNaviteDragDrop();
     await plugin.initDragDrop();
     expect(XueHuaNaviteDragDropPlatform.instance, isNotNull);
   });
 
-  testWidgets('startDragOut with empty items fails cleanly', (WidgetTester tester) async {
+  testWidgets('startDragOut with empty items fails cleanly', (
+    WidgetTester tester,
+  ) async {
     final XueHuaNaviteDragDrop plugin = XueHuaNaviteDragDrop();
     await plugin.initDragDrop();
 

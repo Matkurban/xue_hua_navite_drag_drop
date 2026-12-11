@@ -1,0 +1,9 @@
+#ifndef FLUTTER_PLUGIN_XUE_HUA_NAVITE_DRAG_DROP_LINUX_DROP_HANDLER_H_
+#define FLUTTER_PLUGIN_XUE_HUA_NAVITE_DRAG_DROP_LINUX_DROP_HANDLER_H_
+
+#include "xue_hua_navite_drag_drop_plugin_private.h"
+
+void linux_ensure_drop_target_registered(XueHuaNaviteDragDropPlugin* self);
+void linux_detach_drop_target(XueHuaNaviteDragDropPlugin* self);
+
+#endif  // FLUTTER_PLUGIN_XUE_HUA_NAVITE_DRAG_DROP_LINUX_DROP_HANDLER_H_

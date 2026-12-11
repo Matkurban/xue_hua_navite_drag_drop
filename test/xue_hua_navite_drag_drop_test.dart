@@ -16,9 +16,9 @@ class MockXueHuaNaviteDragDropPlatform
     required void Function(Offset globalPosition) onDragUpdated,
     required void Function() onDragExited,
     required Future<void> Function(Offset globalPosition, List<DropItem> items)
-        onPerformDrop,
+    onPerformDrop,
     required Future<bool> Function(String itemId, String destinationPath)
-        onRequestAsyncFileWrite,
+    onRequestAsyncFileWrite,
     required void Function(bool success) onDragOutEnded,
   }) {}
 
@@ -54,9 +54,7 @@ void main() {
     XueHuaNaviteDragDropPlatform.instance = fakePlatform;
 
     final ok = await plugin.startDragOut(
-      items: <DragOutItem>[
-        DragOutItem.file(filePath: '/tmp/video.mp4'),
-      ],
+      items: <DragOutItem>[DragOutItem.file(filePath: '/tmp/video.mp4')],
     );
     expect(ok, isTrue);
     expect(fakePlatform.lastDragOutItems?.length, 1);

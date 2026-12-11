@@ -14,6 +14,9 @@ set(PLUGIN_NAME "xue_hua_navite_drag_drop_plugin")
 # Any new source files that you add to the plugin should be added here.
 list(APPEND PLUGIN_SOURCES
   "xue_hua_navite_drag_drop_plugin.cc"
+  "drop/linux_drop_serializer.cc"
+  "drop/linux_drop_handler.cc"
+  "dragout/linux_drag_out_handler.cc"
 )
 
 # Define the plugin library target. Its name must not be changed (see comment
@@ -36,8 +39,9 @@ target_compile_definitions(${PLUGIN_NAME} PRIVATE FLUTTER_PLUGIN_IMPL)
 
 # Source include directories and library dependencies. Add any plugin-specific
 # dependencies here.
-target_include_directories(${PLUGIN_NAME} INTERFACE
-  "${CMAKE_CURRENT_SOURCE_DIR}/include")
+target_include_directories(${PLUGIN_NAME}
+  INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/include"
+  PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(${PLUGIN_NAME} PRIVATE flutter)
 target_link_libraries(${PLUGIN_NAME} PRIVATE PkgConfig::GTK)
 
